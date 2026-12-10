@@ -216,8 +216,21 @@ body.nofade .portrait,body.reduce .portrait{transition:none!important}
 body.reduce .neon,body.reduce #more,body.reduce #bg.drift{animation:none!important}
 body.reduce #bg{transition:none!important}
 </style>
+<style id="loader-css">
+#loader{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  background:radial-gradient(ellipse at 50% 38%,#1b2233 0,#0b0e16 55%,#05060a 100%);color:#e9dcc0;font-family:Georgia,"Times New Roman",serif;text-align:center;transition:opacity .45s ease}
+#loader.gone{opacity:0;pointer-events:none}
+#loader .ld-tag{font:700 13px/1 "Courier New",monospace;letter-spacing:.32em;color:#c9a45c}
+#loader .ld-title{font-size:clamp(26px,5vw,46px);line-height:1.1}
+#loader .ld-line{width:min(260px,60vw);height:2px;background:rgba(201,164,92,.18);overflow:hidden;border-radius:2px}
+#loader .ld-line i{display:block;height:100%;width:40%;background:#c9a45c;animation:ldRun 1.3s ease-in-out infinite}
+#loader .ld-sub{font-size:15px;color:#a99d86}
+@keyframes ldRun{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){#loader .ld-line i{animation:none;width:100%;opacity:.6}#loader{transition:none}}
+</style>
 </head>
 <body>
+<div id="loader" role="status" aria-live="polite"><div class="ld-tag">МЕЗОЗОЙ-СИТИ · ДЕКАБРЬ 2026</div><div class="ld-title">Дело о пропавших профессиях</div><div class="ld-line"><i></i></div><div class="ld-sub">Достаём папки из архива: картинки загружаются…</div></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
  <defs>
   <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03060e"/><stop offset=".7" stop-color="#0f1f3c"/><stop offset="1" stop-color="#1d3156"/></linearGradient>
@@ -3817,5 +3830,6 @@ window.StageMod={frameFor:frameFor,version:1};
 })();
 
 </script>
+<script id="loader-done">(function(){var l=document.getElementById("loader");if(!l)return;l.classList.add("gone");setTimeout(function(){l.remove();},500);})();</script>
 </body>
 </html>
