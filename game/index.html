@@ -3565,8 +3565,8 @@ body.reduce #chars .portrait.stg .stg-f{transition:none}
      The strip frames differ in POSE (hands, props), not in eyes, so a fast frame flip
      reads as twitching. Animation therefore works like a visual novel pose system:
      all four frames are stacked and cross-faded (~0.38 s); the speaker may change
-     pose at every new line (a click on the text) and gives a small nod; listeners in the
-     background hold their pose and do not breathe (her rule: only the speaker in focus moves).
+     pose every 2-3 of its lines, one movement per click at most; listeners hold their
+     pose and do not breathe (her rule: only the speaker in focus moves, calmly).
      Mood changes cross-fade from the previous pose. No idle motion under reduced motion.
    - Every generated SVG is ASCII only (data URLs carry no Cyrillic), so the engine
      self-test contract (<svg, no Cyrillic) holds.
@@ -3671,13 +3671,14 @@ function tag(el){
   spr.__stg=1;
   spr.style.animationDelay=(-Math.random()*4).toFixed(2)+'s';
   var ps=PS.get(el),base=+spr.getAttribute('data-f0')||0;
-  if(!ps){ps={cur:base,gest:base};PS.set(el,ps);return;}
-  /* the engine replaced the svg (mood change): start from the previous pose, fade to the new one */
-  if(ps.cur!==base&&!calm()){
-    setFrame(spr,ps.cur,true);
-    requestAnimationFrame(function(){requestAnimationFrame(function(){setFrame(spr,base);});});
-  }
-  ps.cur=base;ps.gest=base;
+  if(!ps){ps={cur:base,base:base,n:0,every:2+Math.floor(Math.random()*2),movedAt:0};PS.set(el,ps);return;}
+  /* the engine re-renders the sprite on every line. Same mood: show the held pose at once,
+     nothing moves. New mood: fade from the held pose to the mood pose; that is the one
+     movement of this click, so the next pose change waits another 2-3 lines. */
+  if(ps.base===base||calm()){setFrame(spr,calm()?base:ps.cur,true);if(calm())ps.cur=base;ps.base=base;return;}
+  setFrame(spr,ps.cur,true);
+  requestAnimationFrame(function(){requestAnimationFrame(function(){setFrame(spr,base);});});
+  ps.cur=base;ps.base=base;ps.n=0;ps.every=2+Math.floor(Math.random()*2);ps.movedAt=performance.now();
 }
 function tagAll(){var cs=document.querySelectorAll('#chars .portrait');for(var i=0;i<cs.length;i++)tag(cs[i]);}
 var charsEl=$('#chars');
@@ -3691,7 +3692,7 @@ if(charsEl&&window.MutationObserver){
   }).observe(charsEl,{childList:true,subtree:true});
 }
 
-/* ---------- speaker animation: a new pose per line, a nod, breathing (CSS) ---------- */
+/* ---------- speaker animation: a pose change every 2-3 lines, breathing (CSS) ---------- */
 var RMQ=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):null;
 function calm(){
   if(RMQ&&RMQ.matches)return true;
@@ -3718,15 +3719,19 @@ function tick(){
     var ps=PS.get(el);if(!ps)continue;
     var base=+svg.getAttribute('data-f0')||0,want=base;
     var speaking=el.classList.contains('talk')&&!el.classList.contains('dim');
-    if(!still&&speaking&&rising)nod(el);
-    /* her rule (2026-12-10): only the speaker moves. Each new line (a click on the text)
-       moves the speaker to another pose of the mood: frame 3, or 2/0, never the same twice
-       in a row. Listeners hold their mood pose and stay still. */
-    if(!still&&speaking){
-      if(rising){var alt=base===0?2:0,opts=[base,3,alt].filter(function(f){return f!==ps.gest;});ps.gest=opts[Math.floor(Math.random()*opts.length)];}
-      if(ps.gest==null)ps.gest=base;
-      want=ps.gest;
-    }else{ps.gest=base;want=base;}
+    /* her rule (2026-12-10, revised): only the speaker in focus moves, at most one movement
+       per click on the text, and only every 2-3 of the speaker's lines. Listeners hold
+       whatever pose they have. No nod, no idle poses. */
+    want=ps.cur;
+    if(!still&&speaking&&rising&&now-ps.movedAt>700){
+      ps.n++;
+      if(ps.n>=ps.every){
+        var alt=base===0?2:0,opts=[base,3,alt].filter(function(f){return f!==ps.cur;});
+        want=opts[Math.floor(Math.random()*opts.length)];
+        ps.n=0;ps.every=2+Math.floor(Math.random()*2);ps.movedAt=now;
+      }
+    }
+    if(still)want=base;
     if(want!==ps.cur){ps.cur=want;setFrame(svg,want,still);}
   }
 }
