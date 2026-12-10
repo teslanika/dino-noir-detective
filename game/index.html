@@ -463,7 +463,7 @@ function openNotebook(tab,fromStep){
   }else if(tab==='chapters'){
     h+='<p>Главы открываются по порядку. Прогресс хранится в браузере.</p><div class="chlist">';
     G.chapters.forEach(c=>{const ok=chAvail(c.n);h+='<button data-ch="'+c.n+'" '+(ok?'':'disabled')+'>'+(S.done.includes(c.n)?'[закрыта] ':ok?'[открыта] ':'[заперта] ')+esc(c.title)+' — <i>'+esc(c.sub)+'</i></button>';});
-    h+='</div><button class="btn ghost" id="nbNew">Новая игра (сбросить прогресс)</button>';
+    h+='</div>'+codeHTML()+'<button class="btn ghost" id="nbNew">Новая игра (сбросить прогресс)</button>';
   }else if(tab==='case'){
     const open=S.done.includes(9)||fromStep;
     if(!open)h+='<p class="locked">Дело ещё не закрыто. Итоговые тезисы появятся после финала.</p>';
@@ -474,6 +474,7 @@ function openNotebook(tab,fromStep){
   h+='</div></div>';nb.innerHTML=h;
   nb.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{if(b.dataset.t==='close'){closeNotebook();}else openNotebook(b.dataset.t,fromStep);});
   nb.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{closeNotebook(true);startChapter(+b.dataset.ch);});
+  wireCode();
   const nn=$('#nbNew');if(nn)nn.onclick=()=>{if(nn.dataset.c){newGame();}else{nn.dataset.c=1;nn.textContent='Точно? Нажмите ещё раз — прогресс будет удалён';}};
   const or=$('#optReduce');if(or)or.onchange=()=>{S.settings.reduce=or.checked;save();applySettings();};
   const os=$('#optSpeed');if(os){os.value=String(S.settings.speed);os.onchange=()=>{S.settings.speed=+os.value;save();};}
@@ -499,6 +500,61 @@ function showTitle(){
   $('#tsSnd').onclick=()=>{Snd.toggle();showTitle();};
   if(!R.testing)ts.querySelector('button').focus();
 }
+/* ---------- save code: move progress between devices, no server ---------- */
+const SC={pre1:'DND1-',pre0:'DND0-'};
+function b64u(bytes){let b='';for(let i=0;i<bytes.length;i++)b+=String.fromCharCode(bytes[i]);return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function ub64u(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';const b=atob(t),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+function sum(t){let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return (h%1679616).toString(36).padStart(4,'0');}
+function progressJSON(){return JSON.stringify({v:1,notes:S.notes,clues:S.clues,done:S.done,cur:S.cur,score:S.score});}
+function plainCode(){const j=progressJSON();return SC.pre0+b64u(new TextEncoder().encode(j))+'.'+sum(j);}
+async function makeCode(){
+  const j=progressJSON();
+  if(window.CompressionStream){try{const st=new Blob([j]).stream().pipeThrough(new CompressionStream('deflate-raw'));const u=new Uint8Array(await new Response(st).arrayBuffer());return SC.pre1+b64u(u)+'.'+sum(j);}catch(e){}}
+  return plainCode();
+}
+async function readCode(code){
+  code=String(code||'').replace(/\s+/g,'');
+  const m=/^(DND[01])-([A-Za-z0-9_-]+)\.([0-9a-z]{4})$/.exec(code);
+  if(!m)throw new Error(/^DND[01]-/.test(code)?'Код повреждён: скорее всего, он скопирован не целиком.':'Это не код прогресса. Код начинается с DND1- или DND0-.');
+  let j;
+  try{
+    const u=ub64u(m[2]);
+    if(m[1]==='DND1'){if(!window.DecompressionStream)throw new Error('old');const st=new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'));j=await new Response(st).text();}
+    else j=new TextDecoder().decode(u);
+  }catch(e){throw new Error(e.message==='old'?'Этот браузер слишком старый для такого кода. Обновите браузер.':'Код повреждён: скорее всего, он скопирован не целиком.');}
+  if(sum(j)!==m[3])throw new Error('Код повреждён: скорее всего, он скопирован не целиком.');
+  return cleanProgress(JSON.parse(j));
+}
+function cleanProgress(o){
+  if(!o||o.v!==1)throw new Error('Код от другой версии игры.');
+  const arr=x=>Array.isArray(x)?x:[];
+  const ids=new Set(G.scenes.map(x=>x.id));
+  const p={notes:[...new Set(arr(o.notes).filter(id=>G.notes[id]))],clues:[...new Set(arr(o.clues).filter(id=>G.clues[id]))],
+    done:[...new Set(arr(o.done).filter(n=>G.chapters.some(c=>c.n===n)))],
+    cur:(o.cur&&ids.has(o.cur.scene))?{scene:o.cur.scene,step:Math.max(0,+o.cur.step||0)}:null,score:{}};
+  if(o.score&&typeof o.score==='object')for(const k in o.score){const v=o.score[k];if(typeof v==='number'&&isFinite(v))p.score[k]=v;}
+  return p;
+}
+function applyProgress(p){const st=S.settings;S=Object.assign(defState(),p);S.settings=st;save();}
+function hasProgress(){return S.notes.length||S.clues.length||S.done.length||(S.cur&&S.cur.scene);}
+function codeHTML(){return '<div class="nb-ch">Перенос прогресса на другое устройство</div><p>Прогресс хранится только в этом браузере. Чтобы продолжить на телефоне или другом компьютере, скопируйте код и вставьте его там.</p>'+
+  '<p><button class="btn" id="scMake">Скопировать код прогресса</button> <span id="scMsg" role="status" aria-live="polite"></span></p>'+
+  '<label for="scText" class="sc-lab">Код прогресса</label><textarea id="scText" class="sc-text" rows="3" spellcheck="false" autocomplete="off" placeholder="Вставьте сюда код, который начинается с DND1-"></textarea>'+
+  '<p><button class="btn ghost" id="scLoad">Загрузить прогресс из кода</button></p>';}
+function wireCode(){
+  const mk=$('#scMake'),ta=$('#scText'),ld=$('#scLoad'),msg=$('#scMsg');if(!mk)return;
+  const say=(t,bad)=>{msg.textContent=t;msg.className=bad?'sc-bad':'sc-ok';};
+  mk.onclick=async()=>{const c=await makeCode();ta.value=c;ta.select();let ok=false;
+    try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(c);ok=true;}}catch(e){}
+    if(!ok){try{ok=document.execCommand('copy');}catch(e){}}
+    say(ok?'Код скопирован. Вставьте его на другом устройстве в это же поле.':'Скопируйте код из поля ниже вручную.');};
+  ld.onclick=async()=>{let p;try{p=await readCode(ta.value);}catch(e){say(e.message,true);return;}
+    if(hasProgress()&&!ld.dataset.c){ld.dataset.c=1;ld.textContent='Заменить текущий прогресс? Нажмите ещё раз';say('В этом браузере уже есть прогресс: код его заменит.');return;}
+    applyProgress(p);say('Прогресс загружен: глав закрыто '+p.done.length+', записей '+p.notes.length+', улик '+p.clues.length+'.');
+    setTimeout(()=>{closeNotebook(true);showTitle();},900);};
+}
+window.SaveCode={makeCode,readCode,plainCode,cleanProgress};
+
 function newGame(){const st=S.settings;S=defState();S.settings=st;save();R.log=[];$('#notebook').hidden=true;$('#titlescreen').hidden=true;go(G.scenes[0].id);}
 function startChapter(n){const c=G.chapters.find(c=>c.n===n);if(!c||!chAvail(n))return;$('#titlescreen').hidden=true;$('#titlecard').hidden=true;$('#overlay').hidden=true;$('#flash').hidden=true;go(c.start);}
 function applySettings(){document.body.classList.toggle('reduce',!!S.settings.reduce);Rain.refresh();$('#hSnd').textContent='Звук: '+(S.settings.sound?'вкл':'выкл');$('#hSnd').setAttribute('aria-pressed',S.settings.sound?'true':'false');}
@@ -605,6 +661,10 @@ function selftest(){
   for(const id in G.notes){if(!noteRefs.has(id))warn.push('note never unlocked: '+id);}
   G.chapters.forEach(c=>{if(!ids.has(c.start))errs.push('chapter start missing '+c.n);if(c.n>=1&&c.n<=8){const has=G.scenes.filter(s=>s.ch===c.n).some(s=>s.steps.some(x=>x.t==='game'&&x.kind==='quiz'));if(!has)errs.push('chapter '+c.n+' has no quiz');}});
   ['ask','sort','spot','classify','board','quiz','flash','verdict'].forEach(k=>{if(!kinds.has(k))errs.push('mechanic not used: '+k);});
+  try{const bk=JSON.stringify(S);S.notes=[Object.keys(G.notes)[0],'bogus'];S.clues=[];S.done=[1,99];S.cur={scene:G.scenes[1].id,step:2};S.score={x:3};
+    const c=plainCode(),m=/^DND0-([A-Za-z0-9_-]+)\.([0-9a-z]{4})$/.exec(c);if(!m)errs.push('save code format');
+    else{const p=cleanProgress(JSON.parse(new TextDecoder().decode(ub64u(m[1]))));if(p.notes.length!==1||p.done.join()!=='1'||p.cur.scene!==G.scenes[1].id||p.score.x!==3)errs.push('save code roundtrip');}
+    S=Object.assign(defState(),JSON.parse(bk));}catch(e){errs.push('save code: '+e.message);}
   if(G.theses.length!==10)errs.push('expected 10 theses, got '+G.theses.length);
   ['notes','clues','chapters','case','help'].forEach(t=>{try{openNotebook(t,true);renders++;}catch(e){errs.push('notebook '+t+': '+e.message);}});$('#notebook').hidden=true;
   let words=0;G.scenes.forEach(sc=>sc.steps.forEach(s=>{const t=[s.text,s.q].concat((s.opts||[]).map(o=>{o=normOpt(o);return [o.text].concat(o.reply).join(' ');})).join(' ');words+=t.split(/\s+/).length;}));
@@ -3068,6 +3128,13 @@ body.reduce .gs-b{transition:none}body.reduce .gs-row,body.reduce .gs-tile,body.
 
 .ts-new{font-size:15px;color:var(--ui-gold2,#e6c886);margin-top:-6px;max-width:34em}
 .ts-new b{color:#f3e6c4}
+
+/* save code */
+#notebook .sc-lab{display:block;font-weight:700;margin:8px 0 4px}
+#notebook .sc-text{width:100%;box-sizing:border-box;font:14px/1.4 "Courier New",monospace;padding:8px;border:1px solid #9c8c66;border-radius:3px;background:#fbf7ea;color:#1d1a12;word-break:break-all;resize:vertical}
+#notebook .sc-text:focus-visible{outline:3px solid #8a5a00}
+#notebook .sc-ok{color:#2f5d2a;font-weight:700}
+#notebook .sc-bad{color:#9b2a1a;font-weight:700}
 
 </style>
 <style id="mod-stage">
