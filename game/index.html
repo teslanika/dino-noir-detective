@@ -501,7 +501,15 @@ function openLog(){const lp=$('#logpanel');lp.hidden=false;lp.innerHTML='<div cl
 function closeLog(){$('#logpanel').hidden=true;}
 
 /* ---------- title / chapters ---------- */
+/* the menu must win over anything on screen: chapter card, mini-game, flash cards, notebook, log */
+function clearLayers(){
+  const tc=$('#titlecard');if(tc){tc.hidden=true;tc.onclick=null;}R.tcDone=null;
+  ['#overlay','#flash'].forEach(q=>{const e=$(q);if(e&&!e.hidden){e.hidden=true;e.innerHTML='';}});
+  const nb=$('#notebook');if(nb&&!nb.hidden){nb.hidden=true;nb.innerHTML='';nb.dataset.fromStep='';}
+  const lp=$('#logpanel');if(lp)lp.hidden=true;
+}
 function showTitle(){
+  clearLayers();
   Rain.set(0.9);setBg('title','drift');hideChar('*',true);$('#box').hidden=true;$('#choices').innerHTML='';cut(false);
   const ts=$('#titlescreen');ts.hidden=false;
   const has=S.cur&&S.cur.scene;
@@ -613,7 +621,7 @@ function onKey(e){
   if(k==='Escape'){
     if(!$('#notebook').hidden){closeNotebook();e.preventDefault();return;}
     if(!$('#logpanel').hidden){closeLog();e.preventDefault();return;}
-    if($('#titlescreen').hidden&&$('#overlay').hidden&&$('#flash').hidden){showTitle();e.preventDefault();}
+    if($('#titlescreen').hidden){showTitle();e.preventDefault();}
     return;
   }
   if(tag==='INPUT'||tag==='SELECT')return;
@@ -695,7 +703,7 @@ function boot(){
   $('#hNote').onclick=()=>{if(!$('#notebook').hidden)closeNotebook();else openNotebook('notes');};
   $('#hLog').onclick=()=>{if(!$('#logpanel').hidden)closeLog();else openLog();};
   $('#hSnd').onclick=()=>Snd.toggle();
-  $('#hMenu').onclick=()=>{if($('#overlay').hidden&&$('#flash').hidden)showTitle();};
+  $('#hMenu').onclick=()=>{if($('#titlescreen').hidden)showTitle();};
   addEventListener('keydown',onKey);
   const q=new URLSearchParams(location.search);
   if(q.get('selftest')){selftest();return;}
@@ -3555,8 +3563,8 @@ body.reduce #chars .portrait.stg .stg-f{transition:none}
      The strip frames differ in POSE (hands, props), not in eyes, so a fast frame flip
      reads as twitching. Animation therefore works like a visual novel pose system:
      all four frames are stacked and cross-faded (~0.38 s); the speaker may change
-     gesture (frame 0 <-> 3) at the start of a line and gives a small nod; listeners
-     breathe and now and then take an idle pose (frame 3 or 2) for a few seconds.
+     gesture (mood pose <-> frame 3) at the start of a line and gives a small nod; listeners
+     breathe and now and then take an idle pose (frame 3, or 2/0) for a few seconds, in any mood.
      Mood changes cross-fade from the previous pose. No idle motion under reduced motion.
    - Every generated SVG is ASCII only (data URLs carry no Cyrillic), so the engine
      self-test contract (<svg, no Cyrillic) holds.
@@ -3570,7 +3578,7 @@ if(!G||!Art||typeof Art.portrait!=='function')return;
 var ABG=ART.bg||{}, ACH=ART.ch||{};
 var NS='http://www.w3.org/2000/svg';
 var FW=450, FH=600;                       // one sprite frame
-var IDLE_MIN=8000, IDLE_MAX=16000;        // gap between idle poses of a listener
+var IDLE_MIN=6000, IDLE_MAX=12000;        // gap between idle poses of a listener
 var HOLD_MIN=2200, HOLD_MAX=4200;         // how long an idle pose is held
 var MOOD_FRAME={neutral:0,smile:0,surprised:0,stern:1,angry:1,sad:2};
 var $=function(s){return document.querySelector(s);};
@@ -3711,13 +3719,16 @@ function tick(){
     var base=+svg.getAttribute('data-f0')||0,want=base;
     var speaking=el.classList.contains('talk')&&!el.classList.contains('dim');
     if(!still&&speaking&&rising)nod(el);
-    if(!still&&base===0){
+    /* every mood gets motion: the gesture pose is frame 3; a listener's second idle pose is
+       frame 2 when the mood pose is neutral (0) and frame 0 otherwise (stern or sad relaxes) */
+    if(!still){
+      if(ps.gest!==base&&ps.gest!==3)ps.gest=base;
       if(speaking){
-        if(rising&&Math.random()<.6)ps.gest=ps.gest===3?0:3;
+        if(rising&&Math.random()<.6)ps.gest=ps.gest===3?base:3;
         want=ps.gest;ps.idleUntil=0;
       }else{
-        ps.gest=0;
-        if(now>=ps.idleNext){ps.idleF=Math.random()<.7?3:2;ps.idleUntil=now+rnd(HOLD_MIN,HOLD_MAX);ps.idleNext=ps.idleUntil+rnd(IDLE_MIN,IDLE_MAX);}
+        ps.gest=base;
+        if(now>=ps.idleNext){ps.idleF=Math.random()<.7?3:(base===0?2:0);ps.idleUntil=now+rnd(HOLD_MIN,HOLD_MAX);ps.idleNext=ps.idleUntil+rnd(IDLE_MIN,IDLE_MAX);}
         if(now<ps.idleUntil)want=ps.idleF;
       }
     }
