@@ -3199,6 +3199,8 @@ body.reduce .gs-b{transition:none}body.reduce .gs-row,body.reduce .gs-tile,body.
 /* breathing: a slow, barely visible rise of the chest, anchored at the waist cut */
 #chars .portrait.stg svg.stg-spr{transform-origin:50% 100%;animation:stgBreath 4.8s ease-in-out infinite}
 #chars .portrait.stg.talk svg.stg-spr{animation-duration:3.6s}
+/* only the speaker in focus moves: listeners do not breathe */
+#chars .portrait.stg:not(.talk) svg.stg-spr,#chars .portrait.stg.dim svg.stg-spr{animation:none}
 @keyframes stgBreath{0%,100%{transform:scale(1,1)}50%{transform:scale(1.005,1.013)}}
 /* the speaker gives a small nod when a new line starts */
 #chars .portrait.stg.stg-nod{animation:stgNod .6s ease-out}
@@ -3563,8 +3565,8 @@ body.reduce #chars .portrait.stg .stg-f{transition:none}
      The strip frames differ in POSE (hands, props), not in eyes, so a fast frame flip
      reads as twitching. Animation therefore works like a visual novel pose system:
      all four frames are stacked and cross-faded (~0.38 s); the speaker may change
-     gesture (mood pose <-> frame 3) at the start of a line and gives a small nod; listeners
-     breathe and now and then take an idle pose (frame 3, or 2/0) for a few seconds, in any mood.
+     pose at every new line (a click on the text) and gives a small nod; listeners in the
+     background hold their pose and do not breathe (her rule: only the speaker in focus moves).
      Mood changes cross-fade from the previous pose. No idle motion under reduced motion.
    - Every generated SVG is ASCII only (data URLs carry no Cyrillic), so the engine
      self-test contract (<svg, no Cyrillic) holds.
@@ -3578,8 +3580,6 @@ if(!G||!Art||typeof Art.portrait!=='function')return;
 var ABG=ART.bg||{}, ACH=ART.ch||{};
 var NS='http://www.w3.org/2000/svg';
 var FW=450, FH=600;                       // one sprite frame
-var IDLE_MIN=6000, IDLE_MAX=12000;        // gap between idle poses of a listener
-var HOLD_MIN=2200, HOLD_MAX=4200;         // how long an idle pose is held
 var MOOD_FRAME={neutral:0,smile:0,surprised:0,stern:1,angry:1,sad:2};
 var $=function(s){return document.querySelector(s);};
 
@@ -3671,13 +3671,13 @@ function tag(el){
   spr.__stg=1;
   spr.style.animationDelay=(-Math.random()*4).toFixed(2)+'s';
   var ps=PS.get(el),base=+spr.getAttribute('data-f0')||0;
-  if(!ps){ps={cur:base,gest:0,idleNext:performance.now()+rnd(2500,IDLE_MAX),idleUntil:0,idleF:3};PS.set(el,ps);return;}
+  if(!ps){ps={cur:base,gest:base};PS.set(el,ps);return;}
   /* the engine replaced the svg (mood change): start from the previous pose, fade to the new one */
   if(ps.cur!==base&&!calm()){
     setFrame(spr,ps.cur,true);
     requestAnimationFrame(function(){requestAnimationFrame(function(){setFrame(spr,base);});});
   }
-  ps.cur=base;ps.gest=0;ps.idleUntil=0;
+  ps.cur=base;ps.gest=base;
 }
 function tagAll(){var cs=document.querySelectorAll('#chars .portrait');for(var i=0;i<cs.length;i++)tag(cs[i]);}
 var charsEl=$('#chars');
@@ -3691,7 +3691,7 @@ if(charsEl&&window.MutationObserver){
   }).observe(charsEl,{childList:true,subtree:true});
 }
 
-/* ---------- idle animation: breathing (CSS), gestures, idle poses ---------- */
+/* ---------- speaker animation: a new pose per line, a nod, breathing (CSS) ---------- */
 var RMQ=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):null;
 function calm(){
   if(RMQ&&RMQ.matches)return true;
@@ -3719,19 +3719,14 @@ function tick(){
     var base=+svg.getAttribute('data-f0')||0,want=base;
     var speaking=el.classList.contains('talk')&&!el.classList.contains('dim');
     if(!still&&speaking&&rising)nod(el);
-    /* every mood gets motion: the gesture pose is frame 3; a listener's second idle pose is
-       frame 2 when the mood pose is neutral (0) and frame 0 otherwise (stern or sad relaxes) */
-    if(!still){
-      if(ps.gest!==base&&ps.gest!==3)ps.gest=base;
-      if(speaking){
-        if(rising&&Math.random()<.6)ps.gest=ps.gest===3?base:3;
-        want=ps.gest;ps.idleUntil=0;
-      }else{
-        ps.gest=base;
-        if(now>=ps.idleNext){ps.idleF=Math.random()<.7?3:(base===0?2:0);ps.idleUntil=now+rnd(HOLD_MIN,HOLD_MAX);ps.idleNext=ps.idleUntil+rnd(IDLE_MIN,IDLE_MAX);}
-        if(now<ps.idleUntil)want=ps.idleF;
-      }
-    }
+    /* her rule (2026-12-10): only the speaker moves. Each new line (a click on the text)
+       moves the speaker to another pose of the mood: frame 3, or 2/0, never the same twice
+       in a row. Listeners hold their mood pose and stay still. */
+    if(!still&&speaking){
+      if(rising){var alt=base===0?2:0,opts=[base,3,alt].filter(function(f){return f!==ps.gest;});ps.gest=opts[Math.floor(Math.random()*opts.length)];}
+      if(ps.gest==null)ps.gest=base;
+      want=ps.gest;
+    }else{ps.gest=base;want=base;}
     if(want!==ps.cur){ps.cur=want;setFrame(svg,want,still);}
   }
 }
