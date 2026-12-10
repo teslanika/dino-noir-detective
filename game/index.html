@@ -251,7 +251,7 @@ body.reduce #bg{transition:none!important}
 <div id="app">
  <div id="cam"><div id="bg"></div></div>
  <canvas id="rain"></canvas>
- <div id="chars"></div>
+ <div id="chars" class="focus"></div>
  <div id="vignette"></div>
  <div id="lb-top" class="lb"></div><div id="lb-bot" class="lb"></div>
  <div id="box" role="button" tabindex="0" aria-label="Диалог: нажмите, чтобы продолжить" hidden><div id="name"></div><div id="text" aria-live="polite"></div><div id="more" aria-hidden="true">&#9660;</div></div>
@@ -285,7 +285,7 @@ function defState(){return {notes:[],clues:[],done:[],cur:null,settings:{sound:f
 let S=defState();
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S=Object.assign(defState(),j);S.settings=Object.assign(defState().settings,j.settings||{});}}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
-const R={si:-1,step:0,boxAction:null,onTyped:null,busy:false,bgId:null,slots:{},log:[],testing:false};
+const R={intro:new Set(),si:-1,step:0,boxAction:null,onTyped:null,busy:false,bgId:null,slots:{},log:[],testing:false};
 function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function fmt(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');}
 window.fmt=fmt;
@@ -331,7 +331,27 @@ function showChar(id,pos,mood){
 }
 function hideChar(id,instant){for(const p in R.slots){const s=R.slots[p];if(s&&(s.id===id||id==='*')){const el=s.el;el.classList.remove('on');setTimeout(()=>el.remove(),instant?0:450);R.slots[p]=null;}}}
 function setMood(id,mood){for(const p in R.slots){const s=R.slots[p];if(s&&s.id===id&&mood&&s.mood!==mood){s.el.innerHTML=charSVG(id,mood);s.mood=mood;}}}
-function highlight(id){for(const p in R.slots){const s=R.slots[p];if(!s)continue;s.el.classList.toggle('dim',!!id&&id!=='narr'&&s.id!==id&&!!G.chars[id]);s.el.classList.toggle('talk',s.id===id);}}
+/* Focus stage (her decision, 2026-12-10): only the speaker is on screen. A character steps in
+   when they speak and steps out when the line passes to someone else. A speaker who was never
+   placed on stage (Irma, mostly) steps in at the centre as a guest. On narrator lines the
+   characters introduced since the last spoken line stay in view, so "X walks in" still shows X. */
+function highlight(id){
+  const isChar=!!id&&id!=='narr'&&!!G.chars[id];
+  if(isChar){R.intro.clear();
+    let on=false;for(const p in R.slots){const s=R.slots[p];if(s&&s.id===id)on=true;}
+    if(!on)showGuest(id);
+  }
+  if(!isChar||(R.slots.guest&&R.slots.guest.id!==id))dropGuest();
+  for(const p in R.slots){const s=R.slots[p];if(!s)continue;
+    s.el.classList.toggle('dim',isChar&&s.id!==id);s.el.classList.toggle('talk',s.id===id);
+    s.el.classList.toggle('intro',!isChar&&R.intro.has(s.id));}
+}
+function showGuest(id){
+  const ch=$('#chars');const el=document.createElement('div');el.className='portrait center guest';ch.appendChild(el);
+  el.innerHTML=charSVG(id,'neutral');el.setAttribute('aria-label',G.chars[id].name);el.setAttribute('role','img');
+  R.slots.guest={id,el,mood:'neutral'};void el.offsetWidth;el.classList.add('on');
+}
+function dropGuest(){const g=R.slots.guest;if(!g)return;R.slots.guest=null;g.el.classList.remove('on');setTimeout(()=>g.el.remove(),450);}
 function cut(on){$('#app').classList.toggle('cut',!!on);}
 function lightning(){const f=$('#flashfx');f.classList.remove('go');void f.offsetWidth;if(!reduced())f.classList.add('go');}
 function toast(msg){const t=$('#toast');t.innerHTML=msg;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),3200);}
@@ -342,8 +362,8 @@ function speak(who,text,mood,then,onTyped){
   const nm=$('#name'),tx=$('#text');
   if(who==='narr'||!who){nm.textContent='';tx.className='narr';}
   else{nm.textContent=(G.chars[who]?G.chars[who].name:who);tx.className='';}
-  if(mood)setMood(who,mood);
   highlight(who);
+  if(mood)setMood(who,mood);
   R.log.push({who:(who==='narr'?'':(G.chars[who]?G.chars[who].name:who)),text});if(R.log.length>120)R.log.shift();
   R.boxAction=then||null;
   $('#more').style.visibility='hidden';
@@ -385,7 +405,7 @@ function addClue(id,quiet){if(!G.clues[id])return;if(!S.clues.includes(id)){S.cl
 function sceneIndex(id){return G.scenes.findIndex(s=>s.id===id);}
 function go(id,step){
   const i=sceneIndex(id);if(i<0){console.warn('no scene',id);return showTitle();}
-  R.si=i;R.step=step||0;const sc=G.scenes[i];
+  R.si=i;R.step=step||0;R.intro.clear();const sc=G.scenes[i];
   $('#titlescreen').hidden=true;
   setBg(sc.bg,sc.cam);Rain.set(sc.rain==null?0.4:sc.rain);
   if(!sc.keep)hideChar('*',true);
@@ -406,7 +426,7 @@ function run(){
   const s=sc.steps[R.step];
   switch(s.t){
     case 'say':return speak(s.who,s.text,s.mood,adv);
-    case 'show':showChar(s.who,s.pos,s.mood);return adv();
+    case 'show':showChar(s.who,s.pos,s.mood);R.intro.add(s.who);return adv();
     case 'hide':hideChar(s.who);return adv();
     case 'clear':hideChar('*');return adv();
     case 'bg':setBg(s.id,s.cam);if(s.rain!=null)Rain.set(s.rain);return adv();
@@ -3229,6 +3249,22 @@ body.reduce .gs-b{transition:none}body.reduce .gs-row,body.reduce .gs-tile,body.
 body.reduce #chars .portrait.stg,body.nofade #chars .portrait.stg{translate:none;transition:none}
 body.reduce #chars .portrait.stg svg.stg-spr,body.reduce #chars .portrait.stg.stg-nod{animation:none}
 body.reduce #chars .portrait.stg .stg-f{transition:none}
+
+/* ---- focus stage (her decision 2026-12-10): only the speaker is in frame ----
+   Characters who are not speaking step out (fade + small drop, the same as leaving the stage).
+   On narrator lines, characters just introduced by a SHOW step stay in view (.intro). */
+#chars.focus .portrait.on:not(.talk):not(.intro){opacity:0;translate:0 14px;pointer-events:none}
+#chars.focus .portrait.stg.talk,#chars.focus .portrait.stg.intro{filter:drop-shadow(0 0 16px rgba(244,184,96,.22)) drop-shadow(0 0 2px rgba(0,0,0,.6))}
+/* alone in frame, the back-row slots get full size */
+#chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{height:min(78vh,50vw);height:min(78dvh,50vw);bottom:0;z-index:1}
+@media (max-width:700px){
+  /* phone: one character at a time stands in the middle instead of half off-screen */
+  #chars.focus .portrait.stg{left:50%;right:auto;transform:translateX(-50%)}
+  #chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{bottom:118px;height:min(50vh,92vw);height:min(50dvh,92vw)}
+}
+@media (max-height:500px) and (min-width:701px){
+  #chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{height:min(86vh,40vw);height:min(86dvh,40vw)}
+}
 
 </style>
 <style id="mod-ui">
