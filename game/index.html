@@ -251,12 +251,13 @@ body.reduce #bg{transition:none!important}
 <div id="app">
  <div id="cam"><div id="bg"></div></div>
  <canvas id="rain"></canvas>
- <div id="chars" class="focus"></div>
+ <div id="chars" class="duo"></div>
  <div id="vignette"></div>
  <div id="lb-top" class="lb"></div><div id="lb-bot" class="lb"></div>
  <div id="box" role="button" tabindex="0" aria-label="Диалог: нажмите, чтобы продолжить" hidden><div id="name"></div><div id="text" aria-live="polite"></div><div id="more" aria-hidden="true">&#9660;</div></div>
  <div id="choices" role="group" aria-label="Варианты ответа"></div>
  <div id="hud">
+  <button id="hBack" title="Назад к предыдущей реплике (←)" disabled>← Назад</button>
   <button id="hNote" title="Блокнот (N)">Блокнот [N]</button>
   <button id="hLog" title="Журнал реплик (L)">Журнал [L]</button>
   <button id="hSnd" title="Звук (M)" aria-pressed="false">Звук: выкл</button>
@@ -285,7 +286,7 @@ function defState(){return {notes:[],clues:[],done:[],cur:null,settings:{sound:f
 let S=defState();
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){S=Object.assign(defState(),j);S.settings=Object.assign(defState().settings,j.settings||{});}}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
-const R={intro:new Set(),si:-1,step:0,boxAction:null,onTyped:null,busy:false,bgId:null,slots:{},log:[],testing:false};
+const R={group:false,right:null,hist:[],played:new Set(),si:-1,step:0,boxAction:null,onTyped:null,busy:false,bgId:null,slots:{},log:[],testing:false};
 function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function fmt(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');}
 window.fmt=fmt;
@@ -331,27 +332,37 @@ function showChar(id,pos,mood){
 }
 function hideChar(id,instant){for(const p in R.slots){const s=R.slots[p];if(s&&(s.id===id||id==='*')){const el=s.el;el.classList.remove('on');setTimeout(()=>el.remove(),instant?0:450);R.slots[p]=null;}}}
 function setMood(id,mood){for(const p in R.slots){const s=R.slots[p];if(s&&s.id===id&&mood&&s.mood!==mood){s.el.innerHTML=charSVG(id,mood);s.mood=mood;}}}
-/* Focus stage (her decision, 2026-12-10): only the speaker is on screen. A character steps in
-   when they speak and steps out when the line passes to someone else. A speaker who was never
-   placed on stage (Irma, mostly) steps in at the centre as a guest. On narrator lines the
-   characters introduced since the last spoken line stay in view, so "X walks in" still shows X. */
+/* Staging (her decision, 2026-12-10):
+   - DUO, the default: Irma stands on the left in every scene; on the right stands whoever she is
+     talking to. A new speaker slides in from the right edge and the previous one slides out.
+     When Irma speaks, the last speaker stays on the right, dimmed.
+   - GROUP, authored with GROUP(true/false): everyone on stage in their own places, as when the
+     three clients introduce themselves.
+   A speaker who was never placed on stage gets a guest portrait, so every speaker is drawn. */
+const ANCHOR='irma';
+function slotOf(id){for(const p in R.slots){const s=R.slots[p];if(s&&s.id===id)return s;}return null;}
+function ensureOn(id,mood){if(!slotOf(id))showGuest(id,mood);}
 function highlight(id){
   const isChar=!!id&&id!=='narr'&&!!G.chars[id];
-  if(isChar){R.intro.clear();
-    let on=false;for(const p in R.slots){const s=R.slots[p];if(s&&s.id===id)on=true;}
-    if(!on)showGuest(id);
+  const ch=$('#chars');ch.classList.toggle('group',!!R.group);ch.classList.toggle('duo',!R.group);
+  if(isChar)ensureOn(id);
+  if(!R.group){
+    if(G.chars[ANCHOR])ensureOn(ANCHOR);
+    if(isChar&&id!==ANCHOR)R.right=id;
   }
-  if(!isChar||(R.slots.guest&&R.slots.guest.id!==id))dropGuest();
   for(const p in R.slots){const s=R.slots[p];if(!s)continue;
-    s.el.classList.toggle('dim',isChar&&s.id!==id);s.el.classList.toggle('talk',s.id===id);
-    s.el.classList.toggle('intro',!isChar&&R.intro.has(s.id));}
+    const L=!R.group&&s.id===ANCHOR, Rt=!R.group&&s.id===R.right;
+    s.el.classList.toggle('duoL',L);s.el.classList.toggle('duoR',Rt);
+    s.el.classList.toggle('talk',s.id===id);
+    s.el.classList.toggle('dim',s.id!==id&&(isChar||!R.group));
+  }
 }
-function showGuest(id){
+function showGuest(id,mood){
   const ch=$('#chars');const el=document.createElement('div');el.className='portrait center guest';ch.appendChild(el);
-  el.innerHTML=charSVG(id,'neutral');el.setAttribute('aria-label',G.chars[id].name);el.setAttribute('role','img');
-  R.slots.guest={id,el,mood:'neutral'};void el.offsetWidth;el.classList.add('on');
+  el.innerHTML=charSVG(id,mood||'neutral');el.setAttribute('aria-label',G.chars[id].name);el.setAttribute('role','img');
+  R.slots['g_'+id]={id,el,mood:mood||'neutral'};void el.offsetWidth;el.classList.add('on');
 }
-function dropGuest(){const g=R.slots.guest;if(!g)return;R.slots.guest=null;g.el.classList.remove('on');setTimeout(()=>g.el.remove(),450);}
+function setGroup(on){R.group=!!on;highlight(null);}
 function cut(on){$('#app').classList.toggle('cut',!!on);}
 function lightning(){const f=$('#flashfx');f.classList.remove('go');void f.offsetWidth;if(!reduced())f.classList.add('go');}
 function toast(msg){const t=$('#toast');t.innerHTML=msg;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),3200);}
@@ -405,17 +416,24 @@ function addClue(id,quiet){if(!G.clues[id])return;if(!S.clues.includes(id)){S.cl
 function sceneIndex(id){return G.scenes.findIndex(s=>s.id===id);}
 function go(id,step){
   const i=sceneIndex(id);if(i<0){console.warn('no scene',id);return showTitle();}
-  R.si=i;R.step=step||0;R.intro.clear();const sc=G.scenes[i];
+  R.si=i;R.step=step||0;R.group=false;R.right=null;const sc=G.scenes[i];
   $('#titlescreen').hidden=true;
   setBg(sc.bg,sc.cam);Rain.set(sc.rain==null?0.4:sc.rain);
   if(!sc.keep)hideChar('*',true);
   if(sc.cut!=null)cut(sc.cut);
   $('#choices').innerHTML='';
-  for(let k=0;k<R.step;k++){const t=sc.steps[k];if(t.t==='show')showChar(t.who,t.pos,t.mood);else if(t.t==='hide')hideChar(t.who,true);else if(t.t==='clear')hideChar('*',true);else if(t.t==='bg'){setBg(t.id,t.cam);if(t.rain!=null)Rain.set(t.rain);}else if(t.t==='cut')cut(t.on);}
+  for(let k=0;k<R.step;k++){const t=sc.steps[k];if(t.t==='show')showChar(t.who,t.pos,t.mood);else if(t.t==='hide')hideChar(t.who,true);else if(t.t==='clear')hideChar('*',true);else if(t.t==='bg'){setBg(t.id,t.cam);if(t.rain!=null)Rain.set(t.rain);}else if(t.t==='cut')cut(t.on);else if(t.t==='group')R.group=!!t.on;else if(t.t==='say'&&t.who!=='narr'&&t.who!==ANCHOR&&G.chars[t.who])R.right=t.who;}
+  highlight(null);
   S.cur={scene:id,step:0};save();
   run();
 }
 function adv(){R.step++;run();}
+/* Back (her request, 2026-12-10): return to the previous line to re-read it. History holds every
+   spoken line and question visited; going back rebuilds the stage for that step. */
+function pushHist(){const h=R.hist,l=h[h.length-1];if(l&&l.si===R.si&&l.step===R.step)return;h.push({si:R.si,step:R.step});if(h.length>300)h.shift();updBack();}
+function canBack(){return R.hist.length>1&&$('#titlescreen').hidden&&$('#overlay').hidden&&$('#flash').hidden&&$('#titlecard').hidden&&$('#notebook').hidden;}
+function back(){if(!canBack()){toast('Назад можно только к репликам этой игры.');return;}R.hist.pop();const p=R.hist.pop();clearTimeout(TW.timer);TW.done=true;go(G.scenes[p.si].id,p.step);}
+function updBack(){const b=$('#hBack');if(b)b.disabled=R.hist.length<2;}
 function run(){
   const sc=G.scenes[R.si];if(!sc)return;
   if(R.step>=sc.steps.length){
@@ -425,8 +443,9 @@ function run(){
   }
   const s=sc.steps[R.step];
   switch(s.t){
-    case 'say':return speak(s.who,s.text,s.mood,adv);
-    case 'show':showChar(s.who,s.pos,s.mood);R.intro.add(s.who);return adv();
+    case 'say':pushHist();return speak(s.who,s.text,s.mood,adv);
+    case 'show':showChar(s.who,s.pos,s.mood);highlight(null);return adv();
+    case 'group':setGroup(s.on);return adv();
     case 'hide':hideChar(s.who);return adv();
     case 'clear':hideChar('*');return adv();
     case 'bg':setBg(s.id,s.cam);if(s.rain!=null)Rain.set(s.rain);return adv();
@@ -437,9 +456,9 @@ function run(){
     case 'sfx':Snd.sfx(s.id);return adv();
     case 'note':unlockNote(s.id);return adv();
     case 'clue':addClue(s.id);return adv();
-    case 'ask':return runAsk(s);
+    case 'ask':pushHist();return runAsk(s);
     case 'title':return titleCard(s);
-    case 'game':return openGame(s);
+    case 'game':if(R.played.has(s))return adv();return openGame(s);
     case 'end':return endCard(s);
     case 'goto':return go(s.scene);
     case 'case':return openNotebook('case',true);
@@ -472,9 +491,9 @@ function endCard(s){
 /* ---------- games ---------- */
 function openGame(s){
   $('#box').hidden=true;$('#choices').innerHTML='';
-  if(s.kind==='flash'){const root=$('#flash');root.hidden=false;window.Games.flash(s,root,()=>{root.hidden=true;root.innerHTML='';adv();});return;}
+  if(s.kind==='flash'){const root=$('#flash');root.hidden=false;window.Games.flash(s,root,()=>{R.played.add(s);root.hidden=true;root.innerHTML='';adv();});return;}
   const ov=$('#overlay');ov.hidden=false;ov.innerHTML='';const p=document.createElement('div');p.className='panel';p.setAttribute('role','dialog');p.setAttribute('aria-modal','true');ov.appendChild(p);
-  window.Games[s.kind](s,p,(score)=>{if(score!=null&&s.id){S.score[s.id]=score;save();}ov.hidden=true;ov.innerHTML='';adv();});
+  window.Games[s.kind](s,p,(score)=>{R.played.add(s);if(score!=null&&s.id){S.score[s.id]=score;save();}ov.hidden=true;ov.innerHTML='';adv();});
   ov.scrollTop=0;const f=p.querySelector('button');if(f&&!R.testing)f.focus();
 }
 window.Engine={G,S:()=>S,go,unlockNote,addClue,fmt,esc,toast,save};
@@ -596,8 +615,8 @@ function wireCode(){
 }
 window.SaveCode={makeCode,readCode,plainCode,cleanProgress};
 
-function newGame(){const st=S.settings;S=defState();S.settings=st;save();R.log=[];$('#notebook').hidden=true;$('#titlescreen').hidden=true;go(G.scenes[0].id);}
-function startChapter(n){const c=G.chapters.find(c=>c.n===n);if(!c||!chAvail(n))return;$('#titlescreen').hidden=true;$('#titlecard').hidden=true;$('#overlay').hidden=true;$('#flash').hidden=true;go(c.start);}
+function newGame(){const st=S.settings;S=defState();S.settings=st;save();R.log=[];R.hist=[];R.played.clear();updBack();$('#notebook').hidden=true;$('#titlescreen').hidden=true;go(G.scenes[0].id);}
+function startChapter(n){const c=G.chapters.find(c=>c.n===n);if(!c||!chAvail(n))return;R.hist=[];R.played.clear();updBack();$('#titlescreen').hidden=true;$('#titlecard').hidden=true;$('#overlay').hidden=true;$('#flash').hidden=true;go(c.start);}
 function applySettings(){document.body.classList.toggle('reduce',!!S.settings.reduce);Rain.refresh();$('#hSnd').textContent='Звук: '+(S.settings.sound?'вкл':'выкл');$('#hSnd').setAttribute('aria-pressed',S.settings.sound?'true':'false');}
 
 /* ---------- rain ---------- */
@@ -644,7 +663,8 @@ function onKey(e){
     if($('#titlescreen').hidden){showTitle();e.preventDefault();}
     return;
   }
-  if(tag==='INPUT'||tag==='SELECT')return;
+  if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA')return;
+  if((k==='ArrowLeft'||k==='Backspace')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(canBack()){back();e.preventDefault();}return;}
   if((k==='n'||k==='N'||k==='т'||k==='Т')&&!e.ctrlKey&&!e.metaKey){if(!$('#notebook').hidden)closeNotebook();else openNotebook('notes');e.preventDefault();return;}
   if((k==='l'||k==='L'||k==='д'||k==='Д')&&!e.ctrlKey&&!e.metaKey){if(!$('#logpanel').hidden)closeLog();else openLog();e.preventDefault();return;}
   if((k==='m'||k==='M'||k==='ь'||k==='Ь')&&!e.ctrlKey&&!e.metaKey){Snd.toggle();e.preventDefault();return;}
@@ -690,7 +710,7 @@ function selftest(){
         case 'goto':if(!ids.has(s.scene))errs.push(at+': goto unknown '+s.scene);break;
         case 'ask':{if(!hasWho(s.who))errs.push(at+': ask unknown '+s.who);const o=s.opts.map(normOpt);if(!o.some(x=>x.ok))errs.push(at+': ask has no correct option');if(o.some(x=>!x.reply))errs.push(at+': ask option without reply');o.forEach(x=>{if(x.who&&!hasWho(x.who))errs.push(at+': reply who '+x.who);});kinds.add('ask');break;}
         case 'game':{kinds.add(s.kind);if(!V[s.kind]){errs.push(at+': unknown game '+s.kind);break;}const m=V[s.kind](s);if(m)errs.push(at+': '+m);box.innerHTML='';window.Games[s.kind](s,box,()=>{});renders++;break;}
-        case 'title':case 'end':case 'cut':case 'cam':case 'flash':case 'sfx':case 'rain':case 'clear':case 'case':break;
+        case 'title':case 'end':case 'group':case 'cut':case 'cam':case 'flash':case 'sfx':case 'rain':case 'clear':case 'case':break;
         default:errs.push(at+': unknown step type '+s.t);
       }}catch(e){errs.push(at+': render error '+e.message);}
     });
@@ -721,6 +741,7 @@ function boot(){
   load();Rain.init();applySettings();
   $('#box').onclick=boxClick;
   $('#hNote').onclick=()=>{if(!$('#notebook').hidden)closeNotebook();else openNotebook('notes');};
+  $('#hBack').onclick=()=>back();
   $('#hLog').onclick=()=>{if(!$('#logpanel').hidden)closeLog();else openLog();};
   $('#hSnd').onclick=()=>Snd.toggle();
   $('#hMenu').onclick=()=>{if($('#titlescreen').hidden)showTitle();};
@@ -1161,6 +1182,7 @@ const CLEAR={t:'clear'};
 const NOTE=(id)=>({t:'note',id});
 const CLUE=(id)=>({t:'clue',id});
 const CUT=(on)=>({t:'cut',on});
+const GROUP=(on)=>({t:'group',on:!!on});
 const CAM=(mode)=>({t:'cam',mode});
 const BG=(id,cam,rain)=>({t:'bg',id,cam,rain});
 const FLASH={t:'flash'};
@@ -1233,7 +1255,7 @@ scene('pro_office',0,'office',[
  N('Я вернулась в контору, повесила мокрый плащ на вешалку и включила лампу. Свет лёг на стол жёлтым конусом, как допросная лампа на пустой стул.'),
  SFX('knock'),
  N('В дверь постучали. Трижды. Так стучат те, кому больше некуда идти.'),
- SHOW('tora','left','sad'),SHOW('bron','right','stern'),
+ GROUP(true),SHOW('tora','left','sad'),SHOW('bron','right','stern'),
  S('tora','Детектив Серп? Простите, что так поздно. Мы по делу.','sad'),
  SHOW('leva','center','sad'),
  S('bron','Говорят, нас убивают.','stern'),
@@ -1242,6 +1264,7 @@ scene('pro_office',0,'office',[
  S('tora','Тора Рогова, бизнес-аналитик. Мне сказали, что спецификации теперь пишет разработчик вместе с ИИ, а аналитик в этой схеме лишний.','sad'),
  S('bron','Бронислав Булава. Восемь лет в тестировании. Говорят, в ИИ-лабораториях не осталось ни одной вакансии тестировщика. Говорят, это конец.','stern'),
  S('leva','Лёва Клык, разработчик. Джун. Я разослал резюме по всему городу. Вакансий для начинающих почти нет.','sad'),
+ GROUP(false),
  S('irma','Кто говорит?'),
  S('bron','Все. Газеты. Блоги. Какой-то CEO в интервью. Мой сосед по ипотеке.','angry'),
  N('Вот это «все» я и не люблю. У «всех» не бывает ни метода, ни даты, ни выборки.'),
@@ -3250,21 +3273,32 @@ body.reduce #chars .portrait.stg,body.nofade #chars .portrait.stg{translate:none
 body.reduce #chars .portrait.stg svg.stg-spr,body.reduce #chars .portrait.stg.stg-nod{animation:none}
 body.reduce #chars .portrait.stg .stg-f{transition:none}
 
-/* ---- focus stage (her decision 2026-12-10): only the speaker is in frame ----
-   Characters who are not speaking step out (fade + small drop, the same as leaving the stage).
-   On narrator lines, characters just introduced by a SHOW step stay in view (.intro). */
-#chars.focus .portrait.on:not(.talk):not(.intro){opacity:0;translate:0 14px;pointer-events:none}
-#chars.focus .portrait.stg.talk,#chars.focus .portrait.stg.intro{filter:drop-shadow(0 0 16px rgba(244,184,96,.22)) drop-shadow(0 0 2px rgba(0,0,0,.6))}
-/* alone in frame, the back-row slots get full size */
-#chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{height:min(78vh,50vw);height:min(78dvh,50vw);bottom:0;z-index:1}
+/* ---- staging (her decision 2026-12-10) ----
+   DUO: Irma on the left (.duoL), the person she talks to on the right (.duoR), facing her.
+   Everyone else waits off stage to the right and slides in when they speak.
+   GROUP: everyone in their own places (the base layout above). */
+#chars.duo .portrait.stg{left:auto;right:4%;transform:none;
+  transition:opacity .45s ease,translate .55s cubic-bezier(.2,.7,.2,1),filter .3s}
+#chars.duo .portrait.stg.duoL{left:4%;right:auto}
+#chars.duo .portrait.stg.l2,#chars.duo .portrait.stg.r2{height:min(78vh,50vw);height:min(78dvh,50vw);bottom:0;z-index:1}
+#chars.duo .portrait.on:not(.duoL):not(.duoR){opacity:0;translate:45% 0;pointer-events:none}
+#chars.duo .portrait.stg.duoL:not(.on){translate:-45% 0}
+#chars.duo .portrait.stg svg.stg-spr{transform:none}
+#chars.duo .portrait.stg.duoR svg.stg-spr{scale:-1 1}
 @media (max-width:700px){
-  /* phone: one character at a time stands in the middle instead of half off-screen */
-  #chars.focus .portrait.stg{left:50%;right:auto;transform:translateX(-50%)}
-  #chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{bottom:118px;height:min(50vh,92vw);height:min(50dvh,92vw)}
+  #chars.duo .portrait.stg{right:-12%}
+  #chars.duo .portrait.stg.duoL{left:-12%;right:auto}
+  #chars.duo .portrait.stg.l2,#chars.duo .portrait.stg.r2{bottom:118px;height:min(50vh,92vw);height:min(50dvh,92vw)}
 }
 @media (max-height:500px) and (min-width:701px){
-  #chars.focus .portrait.stg.l2,#chars.focus .portrait.stg.r2{height:min(86vh,40vw);height:min(86dvh,40vw)}
+  #chars.duo .portrait.stg.l2,#chars.duo .portrait.stg.r2{height:min(86vh,40vw);height:min(86dvh,40vw)}
 }
+@media (prefers-reduced-motion:reduce){#chars.duo .portrait.on:not(.duoL):not(.duoR),#chars.duo .portrait.stg.duoL:not(.on){translate:none}}
+body.reduce #chars.duo .portrait.on:not(.duoL):not(.duoR),body.reduce #chars.duo .portrait.stg.duoL:not(.on){translate:none}
+/* HUD back button */
+#hBack[disabled]{opacity:.4;cursor:default}
+/* in GROUP mode a guest (someone not placed in the scene, usually Irma) shows only while speaking */
+#chars.group .portrait.guest:not(.talk){opacity:0;pointer-events:none}
 
 </style>
 <style id="mod-ui">
